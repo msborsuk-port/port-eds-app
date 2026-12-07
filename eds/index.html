@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PORT EDS Designer</title>
+<meta name="claude:search" content="PORT EDS Designer is a team tool for electrical distribution system design: each project holds a pinout table of components, connectors, pins and wires, a live wiring diagram and grouped wiring harnesses. People switch between shared projects, edit pin-to-pin connections, and export harness drawings, a bill of materials and Excel sheets. It resembles an ECAD harness editor such as Capital or E3, laid out as an editor beside a schematic canvas.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Condensed:wght@500;600&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/elkjs@0.9.3/lib/elk.bundled.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg2pdf.js@2.2.3/dist/svg2pdf.umd.min.js"></script>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="bar">
+    <div class="brand"><b>PORT EDS Designer</b><button class="projbtn" id="projBtn" type="button" aria-haspopup="dialog"><span id="projName">Loading…</span><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button></div>
+    <span class="status local" id="status"><i></i><span id="statusText">Loading…</span></span>
+    <div class="grp">
+      <button class="btn" id="undo" type="button" title="Undo (Ctrl+Z)">Undo</button>
+      <button class="btn" id="redo" type="button" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    </div>
+    <div class="grp">
+      <button class="btn" id="importBtn" type="button">Import Excel…</button>
+      <input type="file" id="importFile" accept=".xlsx,.xls" hidden>
+      <button class="btn" id="exportXlsx" type="button">Export Excel</button>
+      <button class="btn" id="exportPng" type="button">Export PNG</button>
+      <button class="btn" id="moreBtn" type="button" aria-haspopup="menu">More ▾</button>
+    </div>
+  </header>
+  <div id="banners"></div>
+  <div style="min-height:0;display:flex;flex-direction:column">
+    <div class="narrowtabs seg" role="group" aria-label="View">
+      <button type="button" id="showEd" aria-pressed="true">Editor</button>
+      <button type="button" id="showDg" aria-pressed="false">Diagram</button>
+    </div>
+    <div class="main" id="main" data-show="ed" style="flex:1">
+      <section class="pane ed" aria-label="Editor">
+        <div class="tabs" role="tablist">
+          <button role="tab" id="tab-comp" aria-selected="true" data-tab="comp">Components</button>
+          <button role="tab" id="tab-table" aria-selected="false" data-tab="table">Pin table</button>
+          <button role="tab" id="tab-harness" aria-selected="false" data-tab="harness">Harnesses</button>
+          <button role="tab" id="tab-parts" aria-selected="false" data-tab="parts">Parts</button>
+          <button role="tab" id="tab-bom" aria-selected="false" data-tab="bom">BoM</button>
+          <button role="tab" id="tab-checks" aria-selected="false" data-tab="checks">Checks <span class="count" id="chkCount">0</span></button>
+        </div>
+        <div class="scroll" id="edScroll"><div class="pad" id="ed"></div></div>
+      </section>
+      <div class="vsplit" id="vsplit" role="separator" aria-orientation="vertical" aria-label="Resize editor and diagram" tabindex="0" title="Drag to resize · double-click to reset"></div>
+      <section class="pane dg" aria-label="Diagram">
+        <div class="dgbar">
+          <span style="font:600 12px var(--f-cond);letter-spacing:.12em;color:var(--muted)">DIAGRAM</span>
+          <div class="seg" role="group" aria-label="Diagram update mode">
+            <button type="button" id="modeLive" aria-pressed="true">Live</button>
+            <button type="button" id="modeManual" aria-pressed="false">On button</button>
+          </div>
+          <button class="btn primary" id="updateDg" type="button" hidden>Update diagram</button>
+          <span class="stale" id="stale" hidden>Out of date</span>
+          <select id="dgView" aria-label="System view" title="Show one system at a time"><option value="all">All systems</option><option value="power">Power & ground</option><option value="can">CAN</option><option value="data">Data & RF</option><option value="control">Control & IO</option></select><button class="btn tg" id="tgUnused" type="button" aria-pressed="false" title="Show pins that have no wire">Unused pins</button><button class="btn tg" id="tgCables" type="button" aria-pressed="false" title="Draw every conductor of point-to-point cables (Ethernet, coax) instead of one cable line">Expand cables</button><button class="btn" id="arrangeBtn" type="button" title="Arrange the parts in this view automatically">Arrange…</button><button class="btn tg" id="rgnBtn" type="button" aria-pressed="false" title="Draw a region, e.g. an enclosure (visual only). Click to add corners, double-click or click the first corner to finish, or drag for a rectangle. Esc cancels">Region</button><span class="busy" id="rgHint" hidden>Click corners · double-click to finish · drag for a rectangle · Backspace undoes a corner · Esc cancels</span><span id="optBar"></span><span class="busy" id="dgBusy" hidden>Laying out…</span>
+          <span style="flex:1"></span>
+          <div class="seg" role="group" aria-label="Zoom">
+            <button type="button" id="zOut" aria-label="Zoom out">−</button>
+            <button type="button" id="zFit">Fit</button>
+            <button type="button" id="zIn" aria-label="Zoom in">+</button>
+          </div>
+          <span class="status" id="zLabel" style="min-width:42px" title="Scroll to zoom, hold the middle mouse button to pan">100%</span>
+        </div>
+        <div class="dgwrap" id="dgwrap"></div>
+      </section>
+    </div>
+  </div>
+</div>
+<div id="modal"></div>
+<script src="js/00-core.js"></script>
+<script src="js/01-inline.js"></script>
+<script src="js/02-diagram-engine.js"></script>
+<script src="js/03-harness.js"></script>
+<script src="js/04-links-options-kits.js"></script>
+<script src="js/05-purchase.js"></script>
+<script src="js/06-drawing.js"></script>
+<script src="js/07-tabs.js"></script>
+<script src="js/08-checks.js"></script>
+<script src="js/09-excel.js"></script>
+<script src="js/10-store.js"></script>
+<script src="js/11-projects.js"></script>
+<script src="js/12-revisions.js"></script>
+<script src="js/13-migrate.js"></script>
+<script src="js/20-undo.js"></script>
+<script src="js/21-diagram-view.js"></script>
+<script src="js/22-editor.js"></script>
+<script src="js/23-dialogs.js"></script>
+<script src="js/24-actions.js"></script>
+<script src="js/25-export.js"></script>
+<script src="js/26-events.js"></script>
+<script src="js/30-plugins-api.js"></script>
+<!-- plugins: one file each, see js/30-plugins-api.js -->
+<script src="plugins/project-file.js"></script>
+<script src="plugins/check-duplicate-names.js"></script>
+<script src="js/99-main.js"></script>
+</body>
+</html>
